@@ -128,7 +128,8 @@ class Actor {
   rel(e) { const r = this.stage.el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   down(e) { if (e.button) return; const [x, y] = this.rel(e); this.drag = { ox: x - this.x, oy: y - this.y, x, y, sx: x, sy: y, mv: 0, id: e.pointerId }; this.hit.setPointerCapture(e.pointerId); this.el.classList.add('held'); this.stage.top(this); }
   move(e) { const d = this.drag; if (!d) return; [d.x, d.y] = this.rel(e); d.mv = Math.max(d.mv, Math.hypot(d.x - d.sx, d.y - d.sy)); }
-  up() { const d = this.drag; if (!d) return; this.drag = null; this.el.classList.remove('held'); this.vx = clamp(this.vx, -2200, 2200); this.vy = clamp(this.vy, -2200, 1800); if (d.mv < 7) this.poke(); else this.air = true; this.homeT = 1.3; }
+  up() { const d = this.drag; if (!d) return; this.drag = null; this.el.classList.remove('held'); this.vx = clamp(this.vx, -2200, 2200); this.vy = clamp(this.vy, -2200, 1800); if (d.mv < 7) this.poke(); else this.air = true; this.homeT = 1.3;
+    if (this.perch && d.mv >= 7) { const T = .62 + Math.abs(this.home * this.stage.w - this.x) / 2600; this.vx = (this.home * this.stage.w - this.x) / T; this.vy = (this.stage.floor(0) - this.y) / T - .5 * 3100 * T; this.ghost = this.y > this.stage.floor(0) - 4; this.land = true; } }
   poke() { // главный трюк каждого героя
     if (this.name === 'gog') { this.gt = this.gt ? 0 : .253; this.vf += 7; this.hop(620); }
     else if (this.c.kind) { this.vsw += 6.5; this.vkl += 7; this.hop(430); }
@@ -160,7 +161,7 @@ class Actor {
       if (!this.ghost && this.y > fl + 26 && S.floor(px) > fl + 26) { this.x = px; this.vx *= -.5; fl = S.floor(px); } // ступенька
       if (this.ghost && this.vy >= 0) this.ghost = false;
       if (this.y >= fl && !this.ghost) {
-        if (this.air) { const v = this.vy; this.y = fl; this.vs += clamp(v * .0042, 0, 7); this.vf += (Math.random() - .5) * v * .006; this.vsw += v * .004; this.vkl -= v * .003; S.hitFloor && S.hitFloor(this.x, v, this.w);
+        if (this.air) { const v = this.vy; this.y = fl; if (this.land) { this.land = false; this.x = this.home * S.w; this.vx = 0; } this.vs += clamp(v * .0042, 0, 7); this.vf += (Math.random() - .5) * v * .006; this.vsw += v * .004; this.vkl -= v * .003; S.hitFloor && S.hitFloor(this.x, v, this.w);
           if (v > 620) { this.vy = -v * .3; this.vx *= .6; } else { this.vy = 0; this.air = false; } }
         else this.y = fl;
       } else if (!this.air && this.y > fl - 46) this.y = fl; else this.air = true;
@@ -229,6 +230,7 @@ class Stage {
   layout() {
     const r = this.el.getBoundingClientRect(); if (!r.width) return; const was = this.w; this.w = r.width; this.h = r.height; this.steps = this.measure(r);
     for (const a of this.actors) { const o = a.size(this); a.el.hidden = !o; if (!o) continue; a.fit(o); if (!this.started || !was) a.x = a.at * this.w; else a.x *= this.w / was; if (this.started && !a.air) a.y = this.floor(a.x); }
+    this.onlayout && this.onlayout();
   }
   floor(x) { let y = this.h; for (const s of this.steps) if (x >= s[0] && x <= s[1]) y = Math.min(y, s[2]); return y; }
   start() { this.layout(); this.started = true; this.onstart && this.onstart(); for (const a of this.actors) { a.x = a.at * this.w; if (still) { a.y = this.floor(a.x); a.air = false; a.wait = 0; } else if (this.rise) a.pop(); else { a.y = -a.h * .2 - Math.random() * 80; a.vy = 300; a.vr = (Math.random() - .5) * 5; } } }
@@ -273,7 +275,9 @@ const walk = new Stage(walkEl, { rise: true, min: .12, measure: () => [[-1e4, 1e
 const wa = walk.add('sprout', { at: .08, size: (s) => clamp(s.h * .78, 150, 330), z: 5 });
 const PET = $('#petal').innerHTML, FL = [['--pink', .62], ['--green', .4], ['--blue', .74], ['--pink', .46], ['--lav', .66], ['--green', .5], ['--pink', .8], ['--blue', .44], ['--green', .68]];
 const flowers = FL.map(([c, h], i) => { const e = document.createElement('i'); e.className = 'fl'; e.style.cssText = `left:${7 + i * 10.6}%;height:${h * 100}%;color:var(${c});--d:${-i * .7}s`; e.innerHTML = PET; run.prepend(e); return e; });
-const words = (el) => { const t = [...el.childNodes]; el.replaceChildren(...t.flatMap((n) => n.textContent.split(/(\s+)/).map((w) => { if (!w.trim()) return w; const s = document.createElement('span'); s.textContent = w; return s; }))); return [...el.querySelectorAll('span')]; };
+// слова для анимации: неразрывные пробелы остаются внутри одного куска
+const words = (el) => { const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), T = []; while (walk.nextNode()) T.push(walk.currentNode);
+  return T.flatMap((n) => { const made = []; n.replaceWith(...n.data.split(/([ \n\t]+)/).map((w) => { if (!w.trim()) return w; const s = document.createElement('span'); s.textContent = w; made.push(s); return s; })); return made; }); };
 const hw = words($('#about h2'));
 walk.tick = () => { const r = walkEl.getBoundingClientRect(), p = clamp(1 - (r.top + r.height * .55) / innerHeight, 0, 1); wa.home = .08 + clamp(p * 1.25, 0, 1) * .84;
   flowers.forEach((f, i) => f.classList.toggle('on', still || wa.x > walk.w * (.07 + i * .106) + 8)); };
@@ -282,10 +286,11 @@ walk.tick = () => { const r = walkEl.getBoundingClientRect(), p = clamp(1 - (r.t
 const cards = [...document.querySelectorAll('.card')];
 cards.forEach((el, i) => {
   const wide = () => innerWidth >= 900, seat = $('.seat', el);
-  const s = new Stage($('.stage', el), { rise: i !== 1, min: .3, onstart: () => el.classList.add('in'), measure: (r) => { if (seat) { const q = rel(seat, r); return [[-1e4, 1e4, q[2] + 3]]; } return [[-1e4, 1e4, wide() ? r.height - 22 : rel($('.txt', el), r)[2] - 6]]; } });
+  const s = new Stage($('.stage', el), { rise: i !== 1, min: .3, onstart: () => el.classList.add('in'), measure: (r) => { if (seat) return [[-1e4, 1e4, wide() ? r.height * .68 : innerWidth * .77]]; return [[-1e4, 1e4, wide() ? r.height - 22 : rel($('.txt', el), r)[2] - 6]]; } });
   const n = ['moss', 'mint', 'gog'][i], at = () => wide() ? .75 : .5;
-  const a = s.add(n, { at: at(), home: at(), size: (st) => wide() ? Math.min(st.h * (i === 1 ? .8 : .88), st.w * (i === 1 ? .56 : .5)) : innerWidth * (i === 1 ? .78 : .74) });
+  const a = s.add(n, { at: at(), home: at(), size: (st) => wide() ? Math.min(st.h * (i === 1 ? .76 : .88), st.w * (i === 1 ? .5 : .5)) : innerWidth * (i === 1 ? .78 : .74) });
   addEventListener('resize', () => { a.home = a.at = at(); });
+  if (seat) { a.perch = true; s.tick = () => seat.classList.toggle('empty', Math.abs(a.x - a.home * s.w) > a.w * .2 || a.y < s.floor(0) - a.h * .12); s.onlayout = () => { const w = a.w * .84, h = a.w * .17, x = a.home * s.w + a.w * .1, y = s.steps[0][2]; Object.assign(seat.style, { width: w + 'px', height: h + 'px', transform: `translate(${x - w / 2}px,${y - h * .62}px)` }); seat.style.setProperty('--h', a.h * .34 + 'px'); }; }
   el.querySelectorAll('li').forEach((li) => { li.addEventListener('pointerenter', () => { const r = li.getBoundingClientRect(); a.look = [r.left + r.width * .5, r.top + r.height / 2]; if (a.c.kind) a.vsw -= 2.2; else { a.vf += 4; a.hop(300); } }); li.addEventListener('pointerleave', () => a.look = null); });
   const btn = $('.do', el); btn.addEventListener('click', () => { a.look = null; a.poke(); });
   if (n === 'gog') a.onpoke = () => btn.textContent = a.gt ? 'Поднять гогглы' : 'Опустить гогглы';
@@ -342,12 +347,12 @@ let cur = -1; const pics = [...document.querySelectorAll('#who .pics img')];
 const pick = (i, focus) => {
   if (i === cur) return; const first = cur < 0; cur = i;
   tabs.forEach((t, j) => { t.setAttribute('aria-selected', i === j); t.tabIndex = i === j ? 0 : -1; }); if (focus) tabs[i].focus();
-  const s = SEG[i], q = $('#q'); $('#panel').setAttribute('aria-labelledby', tabs[i].id); q.textContent = s.q; $('#age').textContent = s.a;
+  const s = SEG[i], q = $('#q'); $('#panel').setAttribute('aria-labelledby', tabs[i].id); q.textContent = s.q; const qw = words(q); $('#age').textContent = s.a;
   $('#val').replaceChildren(...s.v.map((x) => { const l = document.createElement('li'); l.innerHTML = PET2; l.append(x); return l; }));
   pics.forEach((m, j) => { m.classList.toggle('prev', m.classList.contains('cur') && i !== j); m.classList.toggle('cur', i === j); });
   if (first || still) return;
   pics[i].animate([{ clipPath: 'circle(0% at 50% 100%)', transform: 'scale(1.25)' }, { clipPath: 'circle(125% at 50% 100%)', transform: 'none' }], { duration: 850, easing: 'cubic-bezier(.3,.9,.25,1)' });
-  words(q).forEach((w, k) => { w.style.display = 'inline-block'; w.animate([{ transform: 'translateY(.7em) rotate(7deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 560, delay: k * 45, easing: 'cubic-bezier(.2,1.5,.4,1)', fill: 'backwards' }); });
+  qw.forEach((w, k) => { w.animate([{ transform: 'translateY(.7em) rotate(7deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 560, delay: k * 45, easing: 'cubic-bezier(.2,1.5,.4,1)', fill: 'backwards' }); });
   $('#val').querySelectorAll('li').forEach((l, k) => l.animate([{ transform: 'translateX(-14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 220 + k * 60, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
 };
 tabs.forEach((t, i) => { t.addEventListener('click', () => pick(i)); t.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); pick((i + d + tabs.length) % tabs.length, true); } }); });
