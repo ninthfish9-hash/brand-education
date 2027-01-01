@@ -18,9 +18,9 @@ vec2 flow(vec2 p,float t){return vec2(n(p+vec2(t,0.))-.5,n(p+vec2(7.3,-t*.8))-.5
 const FS = `#version 300 es
 precision highp float; in vec2 v; out vec4 o;
 uniform sampler2D tex,gog; uniform vec4 eye[2],face; uniform vec3 pad; uniform vec2 piv,gaze,m,mv,legs;
-uniform float asp,base,t,wind,lean,leaf,blink,br,gy,hasG,furLo,shk; uniform int kind;
+uniform float asp,base,t,wind,lean,leaf,blink,br,gy,hasG,furLo,shk,lod; uniform int kind;
 ${NOISE}
-vec4 tx(sampler2D s,vec2 p){vec2 k=step(vec2(0.),p)*step(p,vec2(1.));return texture(s,p)*k.x*k.y;}
+vec4 tx(sampler2D s,vec2 p){vec2 k=step(vec2(0.),p)*step(p,vec2(1.));return textureLod(s,p,lod)*k.x*k.y;}
 vec2 eyes(vec2 p){
   for(int i=0;i<2;i++){
     vec2 e=(p-eye[i].xy)/eye[i].zw; float d=length(e);
@@ -47,7 +47,7 @@ void main(){
   if(kind==1&&p.y>piv.y-.01){
     float d=max(p.y-piv.y,0.); vec2 a=p,b=p;
     a.x-=legs.x*d*1.5/asp; b.x-=legs.y*d*1.5/asp; a.y+=abs(legs.x)*d*.25; b.y+=abs(legs.y)*d*.25;
-    vec4 L=tx(tex,a)*step(a.x,.278),R=tx(tex,b)*step(.278,b.x); col=R+L*(1.-R.a);
+    vec4 L=tx(tex,a)*step(a.x,mix(.31,.268,smoothstep(0.,.06,d))),R=tx(tex,b)*step(.268,b.x); col=R+L*(1.-R.a);
   } else col=tx(tex,eyes(p));
   if(hasG>.5){ vec2 g=p-vec2(0.,gy); vec4 G=tx(gog,g); col=G+col*(1.-G.a); }
   o=col;
@@ -214,7 +214,7 @@ class Actor {
     gl.uniform4fv(u.eye, c.eyes.flat()); gl.uniform4fv(u.face, c.face); gl.uniform3f(u.pad, PAD.x, PAD.t, PAD.b); gl.uniform2fv(u.piv, c.piv);
     gl.uniform2f(u.gaze, this.gz[0], this.gz[1]); gl.uniform2f(u.m, this.m[0], this.m[1]); gl.uniform2f(u.mv, this.mv[0], this.mv[1]);
     const s1 = Math.sin(this.T * 1.35) * .07 * this.idle, s2 = Math.sin(this.T * 1.35 + 1.5) * .07 * this.idle; gl.uniform2f(u.legs, this.sw * .8 + this.kl * .8 + s1, this.sw * .55 - this.kl * .8 + s2); gl.uniform1f(u.shk, this.shk);
-    gl.uniform1f(u.asp, c.w / c.h); gl.uniform1f(u.base, c.base); gl.uniform1f(u.t, this.T); gl.uniform1f(u.wind, this.idle); gl.uniform1f(u.lean, this.lean); gl.uniform1f(u.leaf, this.leaf);
+    gl.uniform1f(u.lod, Math.max(0, Math.log2(c.h / (h / (1 + PAD.t + PAD.b))))); gl.uniform1f(u.asp, c.w / c.h); gl.uniform1f(u.base, c.base); gl.uniform1f(u.t, this.T); gl.uniform1f(u.wind, this.idle); gl.uniform1f(u.lean, this.lean); gl.uniform1f(u.leaf, this.leaf);
     const joy = this.name === 'gog' ? 0 : clamp((this.pet - .35) * 1.9, 0, .86); gl.uniform1f(u.blink, Math.max(this.blink, joy) - this.wide * .22); gl.uniform1f(u.br, Math.sin(this.T * 1.9) * .007 * this.idle); gl.uniform1f(u.gy, this.gy); gl.uniform1f(u.hasG, this.name === 'gog' ? 1 : 0); gl.uniform1f(u.furLo, this.name === 'gog' ? .62 : 1.2); gl.uniform1i(u.kind, c.kind);
     gl.drawArrays(gl.TRIANGLES, 0, 3); cx.clearRect(0, 0, w, h); cx.drawImage(glc, 0, 0, w, h, 0, 0, w, h);
   }
